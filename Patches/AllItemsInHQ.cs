@@ -2,12 +2,15 @@
 extern alias GSD2;
 
 using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using System;
 
 namespace Suikoden_Fix.Patches;
 
 public class AllItemsInHQPatch
 {
+    private static GSD1.OMISE_DATA _gsd1LastHqOmise;
+
     static void GSD1_AddItems(bool addArmor)
     {
         var blacklistedConsumables = new byte[]
@@ -82,16 +85,53 @@ public class AllItemsInHQPatch
 
     [HarmonyPatch(typeof(GSD1.Event_c), nameof(GSD1.Event_c.shiro_bougu))]
     [HarmonyPostfix]
-    static void GSD1_AddAllEquipments()
+    static void GSD1_AddAllEquipments(GSD1.VILLAGE_WORK v_work)
     {
         GSD1_AddItems(true);
+        _gsd1LastHqOmise = v_work.hanyou_omise_work;
     }
 
     [HarmonyPatch(typeof(GSD1.Event_c), nameof(GSD1.Event_c.shiro_shop))]
     [HarmonyPostfix]
-    static void GSD1_AddAllConsumables()
+    static void GSD1_AddAllConsumables(GSD1.VILLAGE_WORK v_work)
     {
         GSD1_AddItems(false);
+        _gsd1LastHqOmise = v_work.hanyou_omise_work;
+    }
+
+    [HarmonyPatch(typeof(GSD1.h_omise_c), nameof(GSD1.h_omise_c.init_omise))]
+    [HarmonyPrefix]
+    static void GSD1_PreventSaveItems(GSD1.OMISE_DATA omise_data, out Il2CppStructArray<uint> __state)
+    {
+        __state = null;
+
+        if (_gsd1LastHqOmise == null || omise_data != _gsd1LastHqOmise)
+        {
+            return;
+        }
+
+        var shiroData = GSD1.OldSrcBase.game_work?.shiro_data;
+        var dougu = shiroData?.dougu;
+
+        if (dougu == null)
+        {
+            return;
+        }
+
+        __state = dougu;
+        shiroData.dougu = new Il2CppStructArray<uint>(dougu.Length); // dummy array
+    }
+
+    [HarmonyPatch(typeof(GSD1.h_omise_c), nameof(GSD1.h_omise_c.init_omise))]
+    [HarmonyPostfix]
+    static void GSD1_PreventSaveItemsPost(ref Il2CppStructArray<uint> __state)
+    {
+        if (__state == null)
+        {
+            return;
+        }
+
+        GSD1.OldSrcBase.game_work?.shiro_data?.dougu = __state;
     }
 
     [HarmonyPatch(typeof(GSD2.EventOverlayClass.h_dougu), nameof(GSD2.EventOverlayClass.h_dougu.SDUrishinaCheck))]
